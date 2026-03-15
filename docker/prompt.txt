@@ -1,0 +1,2 @@
+
+IMPORTANT: Before attempting any task, you MUST write a short description of the task to ./status.txt.

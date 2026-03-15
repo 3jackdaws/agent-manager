@@ -10,14 +10,14 @@ import {
   transitionToFullAuto,
   transitionToNormal,
 } from "../services/docker.js";
-import { clearContainerStream, getLastActivityAt } from "../services/terminal.js";
+import { clearContainerStream, getLastActivityAt, getStatusLine } from "../services/terminal.js";
 import { config } from "../config.js";
 
 const router = Router();
 
 router.get("/", async (_req, res) => {
   const all = await db.select().from(instances);
-  res.json(all.map((inst) => ({ ...inst, lastActivityAt: getLastActivityAt(inst.id) })));
+  res.json(all.map((inst) => ({ ...inst, lastActivityAt: getLastActivityAt(inst.id), statusLine: getStatusLine(inst.id) })));
 });
 
 router.post("/", async (req, res) => {
@@ -54,7 +54,7 @@ router.get("/:id", async (req, res) => {
     res.status(404).json({ error: "Instance not found" });
     return;
   }
-  res.json({ ...instance, lastActivityAt: getLastActivityAt(instance.id) });
+  res.json({ ...instance, lastActivityAt: getLastActivityAt(instance.id), statusLine: getStatusLine(instance.id) });
 });
 
 router.patch("/:id", async (req, res) => {

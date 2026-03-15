@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useInstance, useStartInstance, useStopInstance, useFullAutoInstance, useNormalModeInstance } from "../hooks/useInstances.ts";
 import TerminalView from "./Terminal.tsx";
+import type { TerminalHandle } from "./Terminal.tsx";
 
 export default function InstancePage() {
   const { id } = useParams<{ id: string }>();
@@ -13,6 +14,7 @@ export default function InstancePage() {
   const normalModeMut = useNormalModeInstance();
 
   const [transitioning, setTransitioning] = useState(false);
+  const terminalRef = useRef<TerminalHandle>(null);
 
   const handleFullAuto = () => {
     if (!confirm("This will restart the container in full-auto mode with no permission checks. Continue?")) return;
@@ -104,7 +106,7 @@ export default function InstancePage() {
       </div>
 
       {/* Terminal area */}
-      <div className="flex-1 min-h-0 p-4 flex flex-col">
+      <div className="flex-1 min-h-0 flex flex-col">
         {transitioning ? (
           <div className="flex items-center justify-center h-full text-gray-400">
             <div className="text-center">
@@ -116,7 +118,7 @@ export default function InstancePage() {
             </div>
           </div>
         ) : instance?.status === "running" ? (
-          <TerminalView instanceId={instanceId} />
+          <TerminalView ref={terminalRef} instanceId={instanceId} />
         ) : (
           <div className="flex items-center justify-center h-full text-gray-500">
             <div className="text-center">
@@ -134,10 +136,18 @@ export default function InstancePage() {
       </div>
 
       {/* Info sidebar at bottom */}
-      <div className="shrink-0 border-t border-gray-800 px-4 py-2 bg-gray-900 text-xs text-gray-500 flex gap-6">
+      <div className="shrink-0 border-t border-gray-800 px-4 py-2 bg-gray-900 text-xs text-gray-500 flex items-center gap-6">
         <span>Mount: {instance.mountPath}</span>
         <span>CPU: {instance.cpuLimit} cores</span>
         <span>RAM: {instance.memoryLimit} MB</span>
+        {instance.status === "running" && (
+          <button
+            onClick={() => terminalRef.current?.scrollToBottom()}
+            className="ml-auto px-2 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-xs"
+          >
+            Scroll to Bottom
+          </button>
+        )}
       </div>
     </div>
   );

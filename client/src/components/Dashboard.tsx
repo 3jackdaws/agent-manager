@@ -110,6 +110,11 @@ function InstanceCard({ instance }: { instance: Instance }) {
         <StatusDropdown instance={instance} idle={idle} />
       </div>
       <p className="text-sm text-gray-400 truncate">{instance.mountPath}</p>
+      {instance.status === "running" && instance.statusLine && (
+        <p className="text-xs text-emerald-400 truncate" title={instance.statusLine}>
+          {instance.statusLine}
+        </p>
+      )}
       <div className="text-xs text-gray-500">
         CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB
       </div>

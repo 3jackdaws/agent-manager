@@ -20,6 +20,7 @@ export interface Instance {
   ollamaModel: string;
   isFullAuto: boolean;
   lastActivityAt: number | null;
+  statusLine: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -344,6 +344,39 @@ export async function transitionToNormal(instanceId: number): Promise<void> {
     .where(eq(instances.id, instanceId));
 }
 
+export async function execInContainer(
+  containerId: string,
+  cmd: string[]
+): Promise<string> {
+  const container = docker.getContainer(containerId);
+  const exec = await container.exec({
+    Cmd: cmd,
+    AttachStdout: true,
+    AttachStderr: true,
+  });
+  const stream = await exec.start({ hijack: true, stdin: false });
+
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    stream.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      // Dockerode multiplexed streams have 8-byte headers per frame when Tty is false.
+      // Strip them to get clean stdout.
+      let offset = 0;
+      const parts: Buffer[] = [];
+      while (offset + 8 <= raw.length) {
+        const size = raw.readUInt32BE(offset + 4);
+        if (offset + 8 + size > raw.length) break;
+        parts.push(raw.subarray(offset + 8, offset + 8 + size));
+        offset += 8 + size;
+      }
+      resolve(parts.length > 0 ? Buffer.concat(parts).toString("utf-8") : raw.toString("utf-8"));
+    });
+    stream.on("error", reject);
+  });
+}
+
 export async function attachContainer(
   containerId: string
 ): Promise<NodeJS.ReadWriteStream> {

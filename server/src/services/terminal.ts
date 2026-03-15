@@ -1,5 +1,8 @@
 import type { WebSocket } from "ws";
 import { WS_MSG } from "@claude-manager/shared";
+import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { attachContainer, resizeContainer } from "./docker.js";
 import { db } from "../db/index.js";
 import { instances } from "../db/schema.js";
@@ -13,7 +16,57 @@ interface ContainerStream {
   scrollbackSize: number;
   clients: Set<WebSocket>;
   containerId: string;
+  containerMode: string;
+  ollamaModel: string;
   lastActivityAt: number;
+  statusLine: string | null;
+  statusTimer: NodeJS.Timeout | null;
+}
+
+const STATUS_POLL_INTERVAL_MS = 5_000;
+const STATUS_IDLE_THRESHOLD_MS = 60_000;
+
+// Strip ANSI escape sequences from a string
+function stripAnsi(str: string): string {
+  return str.replace(
+    // eslint-disable-next-line no-control-regex
+    /\x1b(?:\[[0-9;?]*[a-zA-Z]|\][^\x07\x1b]*(?:\x07|\x1b\\)|\([AB012])/g,
+    ""
+  );
+}
+
+async function pollStatusLine(instanceId: number, cs: ContainerStream): Promise<void> {
+  // Skip if idle for too long
+  if (Date.now() - cs.lastActivityAt > STATUS_IDLE_THRESHOLD_MS) return;
+
+  // Look up the instance's mount path
+  const [inst] = await db.select().from(instances).where(eq(instances.id, instanceId));
+  if (!inst) return;
+
+  const statusPath = join(inst.mountPath, "status.txt");
+
+  // Create the file if it doesn't exist
+  if (!existsSync(statusPath)) {
+    try {
+      writeFileSync(statusPath, "", "utf-8");
+    } catch (err) {
+      console.log("[terminal] failed to create status.txt for instance", instanceId, ":", err);
+      return;
+    }
+  }
+
+  try {
+    const text = readFileSync(statusPath, "utf-8").trim();
+    if (text.length === 0) return;
+
+    console.log(text);
+    if (text.length > 0 && text.length < 200) {
+      cs.statusLine = text;
+      console.log("[terminal] status poll for instance", instanceId, ":", text);
+    }
+  } catch (err) {
+    console.log("[terminal] status poll failed for instance", instanceId, ":", err);
+  }
 }
 
 // Persistent streams keyed by instanceId — survives WS reconnects
@@ -30,7 +83,7 @@ function appendScrollback(cs: ContainerStream, data: Buffer) {
   }
 }
 
-function getOrCreateStream(
+async function getOrCreateStream(
   instanceId: number,
   containerId: string
 ): Promise<ContainerStream> {
@@ -48,6 +101,12 @@ function getOrCreateStream(
   }
 
   console.log("[terminal] attaching to container", containerId, "for instance", instanceId);
+
+  // Look up container mode for status polling
+  const [inst] = await db.select().from(instances).where(eq(instances.id, instanceId));
+  const containerMode = inst?.containerMode === "ollama" ? "ollama" : "claude";
+  const ollamaModel = inst?.ollamaModel ?? "";
+
   return attachContainer(containerId).then((stream) => {
     const cs: ContainerStream = {
       stream,
@@ -55,13 +114,22 @@ function getOrCreateStream(
       scrollbackSize: 0,
       clients: new Set(),
       containerId,
+      containerMode,
+      ollamaModel,
       lastActivityAt: Date.now(),
+      statusLine: null,
+      statusTimer: null,
     };
+
+    // Start status polling timer
+    cs.statusTimer = setInterval(() => {
+      pollStatusLine(instanceId, cs).catch(() => {});
+    }, STATUS_POLL_INTERVAL_MS);
 
     stream.on("data", (data: Buffer) => {
       cs.lastActivityAt = Date.now();
       appendScrollback(cs, data);
-      console.log("[terminal] data from container", instanceId, ":", data.length, "bytes, scrollback:", cs.scrollbackSize, "bytes, clients:", cs.clients.size);
+      // console.log("[terminal] data from container", instanceId, ":", data.length, "bytes, scrollback:", cs.scrollbackSize, "bytes, clients:", cs.clients.size);
       // Broadcast to all connected WS clients
       for (const ws of cs.clients) {
         if (ws.readyState === ws.OPEN) {
@@ -75,6 +143,10 @@ function getOrCreateStream(
 
     stream.on("end", () => {
       console.log("[terminal] stream ended for instance", instanceId);
+      if (cs.statusTimer) {
+        clearInterval(cs.statusTimer);
+        cs.statusTimer = null;
+      }
       // Only handle if this stream is still the active one for this instance.
       // During transitions (full-auto ↔ normal), clearContainerStream removes
       // the entry before the end event fires, so we skip the DB update to
@@ -113,10 +185,19 @@ export function getLastActivityAt(instanceId: number): number | null {
   return cs ? cs.lastActivityAt : null;
 }
 
+export function getStatusLine(instanceId: number): string | null {
+  const cs = containerStreams.get(instanceId);
+  return cs ? cs.statusLine : null;
+}
+
 export function clearContainerStream(instanceId: number): void {
   const existing = containerStreams.get(instanceId);
   if (existing) {
     console.log("[terminal] clearing stream for instance", instanceId, ", closing", existing.clients.size, "clients");
+    if (existing.statusTimer) {
+      clearInterval(existing.statusTimer);
+      existing.statusTimer = null;
+    }
     containerStreams.delete(instanceId);
     // Close all connected WS clients so they reconnect to the new container
     for (const ws of existing.clients) {
