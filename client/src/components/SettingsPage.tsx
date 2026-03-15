@@ -22,6 +22,8 @@ export default function SettingsPage() {
   const [promptDirty, setPromptDirty] = useState(false);
   const [fullAutoPrompt, setFullAutoPrompt] = useState("");
   const [fullAutoDirty, setFullAutoDirty] = useState(false);
+  const [claudeConfigJson, setClaudeConfigJson] = useState("");
+  const [claudeConfigDirty, setClaudeConfigDirty] = useState(false);
 
   useEffect(() => {
     if (globalSettings?.defaultPrompt !== undefined && !promptDirty) {
@@ -30,7 +32,10 @@ export default function SettingsPage() {
     if (globalSettings?.fullAutoPrompt !== undefined && !fullAutoDirty) {
       setFullAutoPrompt(globalSettings.fullAutoPrompt);
     }
-  }, [globalSettings?.defaultPrompt, globalSettings?.fullAutoPrompt, promptDirty, fullAutoDirty]);
+    if (globalSettings?.claudeConfigJson !== undefined && !claudeConfigDirty) {
+      setClaudeConfigJson(globalSettings.claudeConfigJson);
+    }
+  }, [globalSettings?.defaultPrompt, globalSettings?.fullAutoPrompt, globalSettings?.claudeConfigJson, promptDirty, fullAutoDirty, claudeConfigDirty]);
 
   const handleSavePrompt = async () => {
     await updateSettingsMut.mutateAsync({ defaultPrompt });
@@ -40,6 +45,29 @@ export default function SettingsPage() {
   const handleSaveFullAutoPrompt = async () => {
     await updateSettingsMut.mutateAsync({ fullAutoPrompt });
     setFullAutoDirty(false);
+  };
+
+  const handleClaudeConfigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setClaudeConfigJson(reader.result as string);
+      setClaudeConfigDirty(true);
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const handleSaveClaudeConfig = async () => {
+    await updateSettingsMut.mutateAsync({ claudeConfigJson });
+    setClaudeConfigDirty(false);
+  };
+
+  const handleClearClaudeConfig = async () => {
+    setClaudeConfigJson("");
+    setClaudeConfigDirty(false);
+    await updateSettingsMut.mutateAsync({ claudeConfigJson: "" });
   };
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -101,6 +129,51 @@ export default function SettingsPage() {
           <button
             onClick={handleSaveFullAutoPrompt}
             disabled={!fullAutoDirty || updateSettingsMut.isPending}
+            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded disabled:opacity-50"
+          >
+            {updateSettingsMut.isPending ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </div>
+
+      {/* Claude Config (.claude.json) */}
+      <div className="mb-8 p-4 border border-gray-800 rounded-lg bg-gray-900">
+        <h2 className="text-sm font-medium text-gray-300 mb-2">Claude Config (.claude.json)</h2>
+        <p className="text-xs text-gray-500 mb-3">
+          Upload a .claude.json file to automatically copy into new instance work directories on container creation.
+        </p>
+        <div className="flex items-center gap-3 mb-3">
+          <label className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-sm rounded cursor-pointer">
+            Choose file...
+            <input
+              type="file"
+              accept=".json"
+              onChange={handleClaudeConfigUpload}
+              className="hidden"
+            />
+          </label>
+          {claudeConfigJson && (
+            <span className="text-xs text-green-400">File loaded ({Math.round(claudeConfigJson.length / 1024) || '<1'} KB)</span>
+          )}
+        </div>
+        {claudeConfigJson && (
+          <pre className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded text-gray-300 text-xs overflow-auto max-h-48 mb-3">
+            {claudeConfigJson}
+          </pre>
+        )}
+        <div className="flex justify-end gap-2">
+          {claudeConfigJson && (
+            <button
+              onClick={handleClearClaudeConfig}
+              disabled={updateSettingsMut.isPending}
+              className="px-4 py-1.5 bg-red-800 hover:bg-red-700 text-white text-sm rounded disabled:opacity-50"
+            >
+              Clear
+            </button>
+          )}
+          <button
+            onClick={handleSaveClaudeConfig}
+            disabled={!claudeConfigDirty || updateSettingsMut.isPending}
             className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded disabled:opacity-50"
           >
             {updateSettingsMut.isPending ? "Saving..." : "Save"}

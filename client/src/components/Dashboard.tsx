@@ -1,6 +1,9 @@
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useInstances, useDeleteInstance, useStartInstance, useStopInstance } from "../hooks/useInstances.ts";
 import type { Instance } from "@claude-manager/shared";
+
+const IDLE_THRESHOLD_MS = 5000;
 
 const statusColors: Record<string, string> = {
   created: "bg-gray-600",
@@ -9,11 +12,91 @@ const statusColors: Record<string, string> = {
   error: "bg-yellow-600",
 };
 
-function InstanceCard({ instance }: { instance: Instance }) {
+function useIsIdle(instance: Instance): boolean {
+  const [idle, setIdle] = useState(false);
+
+  useEffect(() => {
+    if (instance.status !== "running") {
+      setIdle(false);
+      return;
+    }
+    // null means no terminal stream exists yet — treat as idle
+    if (!instance.lastActivityAt) {
+      setIdle(true);
+      return;
+    }
+    const check = () => setIdle(Date.now() - instance.lastActivityAt! > IDLE_THRESHOLD_MS);
+    check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+  }, [instance.status, instance.lastActivityAt]);
+
+  return idle;
+}
+
+function StatusDropdown({ instance, idle }: { instance: Instance; idle: boolean }) {
   const deleteMut = useDeleteInstance();
-  const startMut = useStartInstance();
   const stopMut = useStopInstance();
-  const busy = deleteMut.isPending || startMut.isPending || stopMut.isPending;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const busy = deleteMut.isPending || stopMut.isPending;
+
+  const isRunning = instance.status === "running";
+  let buttonColor: string;
+  let buttonLabel: string;
+  if (isRunning) {
+    buttonColor = idle ? "bg-yellow-700" : "bg-emerald-700";
+    buttonLabel = idle ? "idle" : "active";
+  } else {
+    buttonColor = statusColors[instance.status];
+    buttonLabel = instance.status;
+  }
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen(!open)}
+        className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium leading-tight text-white cursor-pointer ${buttonColor}`}
+      >
+        {buttonLabel} ▾
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 bg-gray-800 border border-gray-700 rounded shadow-lg z-10 min-w-[120px] py-1">
+          {instance.status === "running" && (
+            <button
+              onClick={() => { stopMut.mutate(instance.id); setOpen(false); }}
+              disabled={busy}
+              className="w-full text-left px-3 py-1.5 text-sm text-yellow-400 hover:bg-gray-700 disabled:opacity-50"
+            >
+              Stop
+            </button>
+          )}
+          <button
+            onClick={() => {
+              if (confirm("Delete this instance?")) { deleteMut.mutate(instance.id); setOpen(false); }
+            }}
+            disabled={busy}
+            className="w-full text-left px-3 py-1.5 text-sm text-red-400 hover:bg-gray-700 disabled:opacity-50"
+          >
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InstanceCard({ instance }: { instance: Instance }) {
+  const startMut = useStartInstance();
+  const idle = useIsIdle(instance);
 
   return (
     <div className="border border-gray-800 rounded-lg p-4 bg-gray-900 flex flex-col gap-3">
@@ -24,51 +107,29 @@ function InstanceCard({ instance }: { instance: Instance }) {
         >
           {instance.name}
         </Link>
-        <span
-          className={`px-2 py-0.5 rounded text-xs font-medium text-white ${statusColors[instance.status]}`}
-        >
-          {instance.status}
-        </span>
+        <StatusDropdown instance={instance} idle={idle} />
       </div>
       <p className="text-sm text-gray-400 truncate">{instance.mountPath}</p>
       <div className="text-xs text-gray-500">
         CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB
       </div>
-      <div className="flex gap-2 mt-auto">
+      <div className="flex justify-end gap-2 mt-auto">
         {instance.status !== "running" ? (
           <button
             onClick={() => startMut.mutate(instance.id)}
-            disabled={busy}
+            disabled={startMut.isPending}
             className="px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-sm rounded disabled:opacity-50"
           >
             Start
           </button>
         ) : (
-          <>
-            <Link
-              to={`/instances/${instance.id}`}
-              className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-sm rounded"
-            >
-              Terminal
-            </Link>
-            <button
-              onClick={() => stopMut.mutate(instance.id)}
-              disabled={busy}
-              className="px-3 py-1.5 bg-yellow-700 hover:bg-yellow-600 text-white text-sm rounded disabled:opacity-50"
-            >
-              Stop
-            </button>
-          </>
+          <Link
+            to={`/instances/${instance.id}`}
+            className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-sm rounded"
+          >
+            Terminal
+          </Link>
         )}
-        <button
-          onClick={() => {
-            if (confirm("Delete this instance?")) deleteMut.mutate(instance.id);
-          }}
-          disabled={busy}
-          className="px-3 py-1.5 bg-red-800 hover:bg-red-700 text-white text-sm rounded ml-auto disabled:opacity-50"
-        >
-          Delete
-        </button>
       </div>
     </div>
   );

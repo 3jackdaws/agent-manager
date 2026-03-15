@@ -2,6 +2,9 @@
 export type InstanceStatus = "created" | "running" | "stopped" | "error";
 
 // API types
+// Container mode types
+export type ContainerMode = "claude" | "ollama" | "default";
+
 export interface Instance {
   id: number;
   name: string;
@@ -13,6 +16,10 @@ export interface Instance {
   initialPrompt: string;
   apiKeyId: number | null;
   templateId: number | null;
+  containerMode: ContainerMode;
+  ollamaModel: string;
+  isFullAuto: boolean;
+  lastActivityAt: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,6 +32,8 @@ export interface CreateInstanceRequest {
   initialPrompt?: string;
   apiKeyId?: number;
   templateId?: number;
+  containerMode?: ContainerMode;
+  ollamaModel?: string;
 }
 
 export interface UpdateInstanceRequest {
@@ -34,6 +43,8 @@ export interface UpdateInstanceRequest {
   memoryLimit?: number;
   initialPrompt?: string;
   apiKeyId?: number;
+  containerMode?: ContainerMode;
+  ollamaModel?: string;
 }
 
 export interface ApiKey {
@@ -70,6 +81,8 @@ export interface CreateTemplateRequest {
 export interface Settings {
   defaultPrompt: string;
   fullAutoPrompt: string;
+  containerMode: ContainerMode;
+  claudeConfigJson: string;
 }
 
 // WebSocket binary protocol message types

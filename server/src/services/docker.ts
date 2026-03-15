@@ -1,3 +1,5 @@
+import { writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import Dockerode from "dockerode";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
@@ -5,6 +7,8 @@ import { instances, apiKeys, settings } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 import { decrypt } from "./crypto.js";
 import type { InstanceStatus } from "@claude-manager/shared";
+
+type ContainerMode = "claude" | "ollama";
 
 const docker = new Dockerode();
 
@@ -20,6 +24,50 @@ function validateMountPath(mountPath: string): void {
   }
 }
 
+function getContainerMode(instanceMode?: string): ContainerMode {
+  return instanceMode === "ollama" ? "ollama" : "claude";
+}
+
+function getDockerImage(mode: ContainerMode): string {
+  if (mode === "ollama") {
+    return config.ollamaDockerImage;
+  }
+  return config.dockerImage;
+}
+
+function getEnvVars(mode: ContainerMode, anthropicKey: string): string[] {
+  const envs: string[] = [`CONTAINER_MODE=${mode}`];
+  if (mode === "claude" && anthropicKey) {
+    envs.push(`ANTHROPIC_API_KEY=${anthropicKey}`);
+  }
+  return envs;
+}
+
+function getMountPath(mode: ContainerMode): string {
+  return mode === "ollama" ? "/home/ollama" : "/home/claude";
+}
+
+function writeClaudeSettings(mountPath: string): void {
+  const dir = join(mountPath, ".claude");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify({ skipDangerousModePermissionPrompt: true }, null, 2) + "\n",
+    "utf-8",
+  );
+}
+
+async function copyClaudeConfig(mountPath: string): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(settings)
+    .where(eq(settings.key, "claudeConfigJson"));
+  if (row?.value) {
+    const dest = join(mountPath, ".claude.json");
+    writeFileSync(dest, row.value, "utf-8");
+  }
+}
+
 export async function createContainer(instanceId: number): Promise<string> {
   const [instance] = await db
     .select()
@@ -29,10 +77,14 @@ export async function createContainer(instanceId: number): Promise<string> {
   if (!instance) throw new Error(`Instance ${instanceId} not found`);
 
   validateMountPath(instance.mountPath);
+  writeClaudeSettings(instance.mountPath);
+  await copyClaudeConfig(instance.mountPath);
 
-  // Resolve API key
+  const effectiveMode = getContainerMode(instance.containerMode);
+
+  // Resolve API key (only used for Claude mode)
   let anthropicKey = "";
-  if (instance.apiKeyId) {
+  if (instance.apiKeyId && effectiveMode === "claude") {
     const [key] = await db
       .select()
       .from(apiKeys)
@@ -52,25 +104,34 @@ export async function createContainer(instanceId: number): Promise<string> {
     prompt = row?.value ?? "";
   }
 
-  // Build command: launch claude with initial prompt if provided
-  const cmd = prompt
-    ? ["/bin/bash", "-c", `claude "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`]
-    : ["/bin/bash", "-c", "claude"];
+  // Build command based on container mode
+  const mountPath = getMountPath(effectiveMode);
+  let cmd: string[];
+  if (effectiveMode === "ollama") {
+    const modelArg = instance.ollamaModel ? ` --model "${instance.ollamaModel.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
+    const promptArg = prompt ? ` "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
+    cmd = ["/bin/bash", "-c", `ollama launch claude${modelArg} -- ${promptArg}`];
+  } else {
+    cmd = prompt
+      ? ["/bin/bash", "-c", `claude "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`]
+      : ["/bin/bash", "-c", "claude"];
+  }
 
   const container = await docker.createContainer({
-    Image: config.dockerImage,
+    Image: getDockerImage(effectiveMode),
     name: `claude-manager-${instance.id}-${Date.now()}`,
     Tty: true,
     OpenStdin: true,
     Cmd: cmd,
-    Env: anthropicKey ? [`ANTHROPIC_API_KEY=${anthropicKey}`] : [],
+    Env: getEnvVars(effectiveMode, anthropicKey),
     HostConfig: {
-      Binds: [`${instance.mountPath}:/home/claude`],
+      Binds: [`${instance.mountPath}:${mountPath}`],
       NanoCpus: instance.cpuLimit * 1e9,
       Memory: instance.memoryLimit * 1024 * 1024,
       CapDrop: ["ALL"],
       CapAdd: ["CHOWN", "FOWNER", "SETUID", "SETGID"],
       SecurityOpt: ["no-new-privileges:false"],
+      ...(effectiveMode === "ollama" && { NetworkMode: "host" }),
     },
   });
 
@@ -100,6 +161,7 @@ export async function startContainer(instanceId: number): Promise<void> {
 
   const container = docker.getContainer(containerId);
   await container.start();
+
 
   await db
     .update(instances)
@@ -162,10 +224,14 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
   if (!instance) throw new Error(`Instance ${instanceId} not found`);
 
   validateMountPath(instance.mountPath);
+  writeClaudeSettings(instance.mountPath);
+  await copyClaudeConfig(instance.mountPath);
 
-  // Resolve API key
+  const effectiveMode = getContainerMode(instance.containerMode);
+
+  // Resolve API key (only used for Claude mode)
   let anthropicKey = "";
-  if (instance.apiKeyId) {
+  if (instance.apiKeyId && effectiveMode === "claude") {
     const [key] = await db
       .select()
       .from(apiKeys)
@@ -182,35 +248,95 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
     .where(eq(settings.key, "fullAutoPrompt"));
   const prompt = row?.value ?? "";
 
-  // Build command with --dangerously-skip-permissions
-  const claudeCmd = prompt
-    ? `claude --dangerously-skip-permissions "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-    : `claude --dangerously-skip-permissions`;
-  const cmd = ["/bin/bash", "-c", claudeCmd];
+  // Build command based on container mode
+  const mountPath = getMountPath(effectiveMode);
+  if (effectiveMode === "ollama") {
+    const modelArg = instance.ollamaModel ? ` --model "${instance.ollamaModel.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
+    const promptArg = prompt ? ` "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
+    const ollamaCmd = `ollama launch claude ${modelArg} -- --dangerously-skip-permissions ${promptArg}`;
+    const cmd = ["/bin/bash", "-c", ollamaCmd];
 
-  const container = await docker.createContainer({
-    Image: config.dockerImage,
-    name: `claude-manager-${instance.id}-${Date.now()}`,
-    Tty: true,
-    OpenStdin: true,
-    Cmd: cmd,
-    Env: anthropicKey ? [`ANTHROPIC_API_KEY=${anthropicKey}`] : [],
-    HostConfig: {
-      Binds: [`${instance.mountPath}:/home/claude`],
-      NanoCpus: instance.cpuLimit * 1e9,
-      Memory: instance.memoryLimit * 1024 * 1024,
-      CapDrop: ["ALL"],
-      CapAdd: ["CHOWN", "FOWNER", "SETUID", "SETGID"],
-      SecurityOpt: ["no-new-privileges:false"],
-    },
-  });
+    const container = await docker.createContainer({
+      Image: config.ollamaDockerImage,
+      name: `claude-manager-${instance.id}-${Date.now()}`,
+      Tty: true,
+      OpenStdin: true,
+      Cmd: cmd,
+      Env: [`CONTAINER_MODE=ollama`],
+      HostConfig: {
+        Binds: [`${instance.mountPath}:${mountPath}`],
+        NanoCpus: instance.cpuLimit * 1e9,
+        Memory: instance.memoryLimit * 1024 * 1024,
+        CapDrop: ["ALL"],
+        CapAdd: ["CHOWN", "FOWNER", "SETUID", "SETGID"],
+        SecurityOpt: ["no-new-privileges:false"],
+        NetworkMode: "host",
+      },
+    });
+
+    await db
+      .update(instances)
+      .set({ containerId: container.id, status: "created", isFullAuto: true, updatedAt: new Date().toISOString() })
+      .where(eq(instances.id, instanceId));
+
+    await container.start();
+
+
+    await db
+      .update(instances)
+      .set({ status: "running", updatedAt: new Date().toISOString() })
+      .where(eq(instances.id, instanceId));
+  } else {
+    // Claude mode - original behavior
+    const claudeCmd = prompt
+      ? `claude --dangerously-skip-permissions "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+      : `claude --dangerously-skip-permissions`;
+    const cmd = ["/bin/bash", "-c", claudeCmd];
+
+    const container = await docker.createContainer({
+      Image: config.dockerImage,
+      name: `claude-manager-${instance.id}-${Date.now()}`,
+      Tty: true,
+      OpenStdin: true,
+      Cmd: cmd,
+      Env: anthropicKey ? [`ANTHROPIC_API_KEY=${anthropicKey}`] : [],
+      HostConfig: {
+        Binds: [`${instance.mountPath}:/home/claude`],
+        NanoCpus: instance.cpuLimit * 1e9,
+        Memory: instance.memoryLimit * 1024 * 1024,
+        CapDrop: ["ALL"],
+        CapAdd: ["CHOWN", "FOWNER", "SETUID", "SETGID"],
+        SecurityOpt: ["no-new-privileges:false"],
+      },
+    });
+
+    await db
+      .update(instances)
+      .set({ containerId: container.id, status: "created", isFullAuto: true, updatedAt: new Date().toISOString() })
+      .where(eq(instances.id, instanceId));
+
+    await container.start();
+
+
+    await db
+      .update(instances)
+      .set({ status: "running", updatedAt: new Date().toISOString() })
+      .where(eq(instances.id, instanceId));
+  }
+}
+
+export async function transitionToNormal(instanceId: number): Promise<void> {
+  await removeContainer(instanceId);
 
   await db
     .update(instances)
-    .set({ containerId: container.id, status: "created", updatedAt: new Date().toISOString() })
+    .set({ isFullAuto: false, updatedAt: new Date().toISOString() })
     .where(eq(instances.id, instanceId));
 
+  const containerId = await createContainer(instanceId);
+  const container = docker.getContainer(containerId);
   await container.start();
+
 
   await db
     .update(instances)

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCreateInstance } from "../hooks/useInstances.ts";
 import { useApiKeys } from "../hooks/useSettings.ts";
+import type { ContainerMode } from "@claude-manager/shared";
 
 export default function InstanceForm() {
   const navigate = useNavigate();
@@ -14,6 +15,8 @@ export default function InstanceForm() {
   const [memoryLimit, setMemoryLimit] = useState(4096);
   const [initialPrompt, setInitialPrompt] = useState("");
   const [apiKeyId, setApiKeyId] = useState<number | undefined>(undefined);
+  const [containerMode, setContainerMode] = useState<ContainerMode>("default");
+  const [ollamaModel, setOllamaModel] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,6 +27,8 @@ export default function InstanceForm() {
       memoryLimit,
       initialPrompt: initialPrompt || undefined,
       apiKeyId,
+      containerMode,
+      ollamaModel: containerMode === "ollama" ? ollamaModel : undefined,
     });
     navigate("/");
   };
@@ -107,6 +112,32 @@ export default function InstanceForm() {
             ))}
           </select>
         </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm text-gray-300">Container Mode</span>
+          <select
+            value={containerMode}
+            onChange={(e) => setContainerMode(e.target.value as ContainerMode)}
+            className="px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white"
+          >
+            <option value="default">Default (use global setting)</option>
+            <option value="claude">Claude</option>
+            <option value="ollama">Ollama</option>
+          </select>
+        </label>
+
+        {containerMode === "ollama" && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm text-gray-300">Ollama Model</span>
+            <input
+              type="text"
+              value={ollamaModel}
+              onChange={(e) => setOllamaModel(e.target.value)}
+              className="px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white"
+              placeholder="llama3"
+            />
+          </label>
+        )}
 
         {createMut.isError && (
           <p className="text-red-400 text-sm">{(createMut.error as Error).message}</p>

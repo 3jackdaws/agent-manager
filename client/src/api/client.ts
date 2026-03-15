@@ -39,6 +39,8 @@ export const stopInstance = (id: number) =>
   request<Instance>(`/instances/${id}/stop`, { method: "POST" });
 export const fullAutoInstance = (id: number) =>
   request<Instance>(`/instances/${id}/full-auto`, { method: "POST" });
+export const normalModeInstance = (id: number) =>
+  request<Instance>(`/instances/${id}/normal`, { method: "POST" });
 
 // API Keys
 export const fetchApiKeys = () => request<ApiKey[]>("/keys");

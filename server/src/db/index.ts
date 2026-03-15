@@ -9,6 +9,8 @@ sqlite.pragma("foreign_keys = ON");
 
 export const db = drizzle(sqlite, { schema });
 
+type ContainerMode = "claude" | "ollama" | "default";
+
 function migrate(sql: string) {
   try {
     sqlite.exec(sql);
@@ -70,4 +72,12 @@ export function initDb() {
 
   // Migrations for existing databases
   migrate("ALTER TABLE instances ADD COLUMN initial_prompt TEXT NOT NULL DEFAULT ''");
+  migrate("ALTER TABLE instances ADD COLUMN container_mode TEXT NOT NULL DEFAULT 'default'");
+  migrate("ALTER TABLE instances ADD COLUMN ollama_model TEXT NOT NULL DEFAULT ''");
+  migrate("ALTER TABLE instances ADD COLUMN is_full_auto INTEGER NOT NULL DEFAULT 0");
+
+  // Initialize global container mode setting if not exists
+  sqlite.exec(`
+    INSERT OR IGNORE INTO settings (key, value) VALUES ('containerMode', 'claude')
+  `);
 }

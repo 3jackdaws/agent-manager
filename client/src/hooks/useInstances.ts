@@ -7,6 +7,7 @@ import {
   startInstance,
   stopInstance,
   fullAutoInstance,
+  normalModeInstance,
 } from "../api/client.ts";
 import type { CreateInstanceRequest } from "@claude-manager/shared";
 
@@ -62,6 +63,14 @@ export function useFullAutoInstance() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => fullAutoInstance(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["instances"] }),
+  });
+}
+
+export function useNormalModeInstance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => normalModeInstance(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["instances"] }),
   });
 }

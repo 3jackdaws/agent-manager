@@ -8,19 +8,20 @@ import {
   removeContainer,
   createContainer,
   transitionToFullAuto,
+  transitionToNormal,
 } from "../services/docker.js";
-import { clearContainerStream } from "../services/terminal.js";
+import { clearContainerStream, getLastActivityAt } from "../services/terminal.js";
 import { config } from "../config.js";
 
 const router = Router();
 
 router.get("/", async (_req, res) => {
   const all = await db.select().from(instances);
-  res.json(all);
+  res.json(all.map((inst) => ({ ...inst, lastActivityAt: getLastActivityAt(inst.id) })));
 });
 
 router.post("/", async (req, res) => {
-  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId, templateId } = req.body;
+  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId, templateId, containerMode, ollamaModel } = req.body;
   if (!name || !mountPath) {
     res.status(400).json({ error: "name and mountPath are required" });
     return;
@@ -36,6 +37,8 @@ router.post("/", async (req, res) => {
       initialPrompt: initialPrompt ?? "",
       apiKeyId: apiKeyId ?? null,
       templateId: templateId ?? null,
+      containerMode: containerMode ?? "default",
+      ollamaModel: ollamaModel ?? "",
     })
     .returning();
 
@@ -51,12 +54,12 @@ router.get("/:id", async (req, res) => {
     res.status(404).json({ error: "Instance not found" });
     return;
   }
-  res.json(instance);
+  res.json({ ...instance, lastActivityAt: getLastActivityAt(instance.id) });
 });
 
 router.patch("/:id", async (req, res) => {
   const id = parseInt(req.params.id);
-  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId } = req.body;
+  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId, containerMode, ollamaModel } = req.body;
 
   const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
   if (name !== undefined) updates.name = name;
@@ -65,6 +68,8 @@ router.patch("/:id", async (req, res) => {
   if (memoryLimit !== undefined) updates.memoryLimit = memoryLimit;
   if (initialPrompt !== undefined) updates.initialPrompt = initialPrompt;
   if (apiKeyId !== undefined) updates.apiKeyId = apiKeyId;
+  if (containerMode !== undefined) updates.containerMode = containerMode;
+  if (ollamaModel !== undefined) updates.ollamaModel = ollamaModel;
 
   const [updated] = await db
     .update(instances)
@@ -101,10 +106,12 @@ router.post("/:id/start", async (req, res) => {
 });
 
 router.post("/:id/full-auto", async (req, res) => {
+  const id = parseInt(req.params.id);
   try {
-    const id = parseInt(req.params.id);
+    console.log(`[full-auto] Transitioning instance ${id} to full-auto mode`);
     clearContainerStream(id);
     await transitionToFullAuto(id);
+    console.log(`[full-auto] Instance ${id} transitioned successfully`);
     const [instance] = await db
       .select()
       .from(instances)
@@ -112,6 +119,7 @@ router.post("/:id/full-auto", async (req, res) => {
     res.json(instance);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
+    console.error(`[full-auto] Instance ${id} transition failed:`, message);
     res.status(500).json({ error: message });
   }
 });
@@ -126,6 +134,25 @@ router.post("/:id/stop", async (req, res) => {
     res.json(instance);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";
+    res.status(500).json({ error: message });
+  }
+});
+
+router.post("/:id/normal", async (req, res) => {
+  const id = parseInt(req.params.id);
+  try {
+    console.log(`[normal] Transitioning instance ${id} back to normal mode`);
+    clearContainerStream(id);
+    await transitionToNormal(id);
+    console.log(`[normal] Instance ${id} transitioned successfully`);
+    const [instance] = await db
+      .select()
+      .from(instances)
+      .where(eq(instances.id, id));
+    res.json(instance);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    console.error(`[normal] Instance ${id} transition failed:`, message);
     res.status(500).json({ error: message });
   }
 });

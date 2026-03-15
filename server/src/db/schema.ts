@@ -16,6 +16,13 @@ export const instances = sqliteTable("instances", {
   initialPrompt: text("initial_prompt").notNull().default(""),
   apiKeyId: integer("api_key_id").references(() => apiKeys.id),
   templateId: integer("template_id").references(() => templates.id),
+  containerMode: text("container_mode", {
+    enum: ["claude", "ollama", "default"],
+  })
+    .notNull()
+    .default("default"),
+  ollamaModel: text("ollama_model").notNull().default(""),
+  isFullAuto: integer("is_full_auto", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at")
     .notNull()
     .default(sql`(datetime('now'))`),
