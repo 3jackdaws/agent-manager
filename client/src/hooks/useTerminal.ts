@@ -25,6 +25,8 @@ export function useTerminal(instanceId: number, containerRef: React.RefObject<HT
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
 
+
+
     ws.onopen = () => {
       console.log("[terminal] ws open");
       const wasTransition = clearOnReconnectRef.current;
@@ -39,7 +41,7 @@ export function useTerminal(instanceId: number, containerRef: React.RefObject<HT
       if (term && fit) {
         fit.fit();
         console.log("[terminal] fit on open, size:", term.cols, "x", term.rows);
-
+        // sendResize(term)
         // Scroll to bottom after scrollback replay finishes (only if there's content)
         setTimeout(() => {
           if (term.buffer.active.length > term.rows) {
@@ -125,20 +127,7 @@ export function useTerminal(instanceId: number, containerRef: React.RefObject<HT
     term.focus();
     termRef.current = term;
 
-    // Send keystrokes to WS
-    term.onData((data) => {
-      console.log("[terminal] input:", JSON.stringify(data));
-      const ws = wsRef.current;
-      if (ws?.readyState === WebSocket.OPEN) {
-        const encoded = new TextEncoder().encode(data);
-        const frame = new Uint8Array(1 + encoded.length);
-        frame[0] = WS_MSG.INPUT;
-        frame.set(encoded, 1);
-        ws.send(frame);
-      }
-    });
-
-    // Resize handling
+     // Resize handling
     const sendResize = () => {
       fit.fit();
       console.log("[terminal] resize:", term.cols, "x", term.rows);
@@ -153,10 +142,29 @@ export function useTerminal(instanceId: number, containerRef: React.RefObject<HT
       }
     };
 
+    sendResize()
+
+    // Send keystrokes to WS
+    term.onData((data) => {
+      console.log("[terminal] input:", JSON.stringify(data));
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) {
+        const encoded = new TextEncoder().encode(data);
+        const frame = new Uint8Array(1 + encoded.length);
+        frame[0] = WS_MSG.INPUT;
+        frame.set(encoded, 1);
+        ws.send(frame);
+      }
+    });
+
+
+
     const observer = new ResizeObserver(() => sendResize());
     observer.observe(containerRef.current);
 
     connect();
+
+
 
     return () => {
       console.log("[terminal] unmounting terminal for instance", instanceId);

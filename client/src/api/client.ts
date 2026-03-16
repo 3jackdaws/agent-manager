@@ -5,6 +5,9 @@ import type {
   ApiKey,
   CreateApiKeyRequest,
   Profile,
+  ProfileDetail,
+  CreateProfileRequest,
+  UpdateProfileRequest,
   Settings,
 } from "@claude-manager/shared";
 
@@ -52,6 +55,15 @@ export const deleteApiKey = (id: number) =>
 
 // Profiles
 export const fetchProfiles = () => request<Profile[]>("/profiles");
+export const fetchProfile = (dirName: string) => request<ProfileDetail>(`/profiles/${dirName}`);
+export const createProfile = (data: CreateProfileRequest) =>
+  request<ProfileDetail>("/profiles", { method: "POST", body: JSON.stringify(data) });
+export const updateProfile = (dirName: string, data: UpdateProfileRequest) =>
+  request<ProfileDetail>(`/profiles/${dirName}`, { method: "PATCH", body: JSON.stringify(data) });
+export const deleteProfile = (dirName: string) =>
+  request<void>(`/profiles/${dirName}`, { method: "DELETE" });
+export const updateProfileFile = (dirName: string, fileName: string, content: string | null) =>
+  request<void>(`/profiles/${dirName}/files/${fileName}`, { method: "PUT", body: JSON.stringify({ content }) });
 export const createExampleProfile = () =>
   request<{ dirName: string }>("/profiles/example", { method: "POST" });
 

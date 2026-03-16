@@ -8,7 +8,7 @@ const IDLE_THRESHOLD_MS = 5000;
 const statusColors: Record<string, string> = {
   created: "bg-gray-600",
   running: "bg-green-600",
-  stopped: "bg-red-600",
+  stopped: "bg-red-400",
   error: "bg-yellow-600",
 };
 
@@ -45,7 +45,7 @@ function StatusDropdown({ instance, idle }: { instance: Instance; idle: boolean 
   let buttonColor: string;
   let buttonLabel: string;
   if (isRunning) {
-    buttonColor = idle ? "bg-yellow-700" : "bg-emerald-700";
+    buttonColor = idle ? "bg-gray-700" : "bg-emerald-700";
     buttonLabel = idle ? "idle" : "active";
   } else {
     buttonColor = statusColors[instance.status];
@@ -109,22 +109,22 @@ function InstanceCard({ instance }: { instance: Instance }) {
         </Link>
         <StatusDropdown instance={instance} idle={idle} />
       </div>
-      {instance.notification && (
-        <p className="text-xs text-amber-400 truncate">{instance.notification}</p>
-      )}
-      {instance.status === "running" && instance.statusLine && (
-        <div className="flex flex-col gap-0.5">
+      {instance.statusLine && (
+        <div className="flex flex-col gap-0.5 min-h-[3.75rem]">
+          <p className="text-xs text-gray-500 font-medium">Status</p>
           {instance.statusLine.split("\n").map((line, i) => (
-            <p key={i} className="text-xs text-emerald-400 truncate" title={line}>
+            <p key={i} className="text-xs text-blue-400 truncate" title={line}>
               {line}
             </p>
+
           ))}
+          <p className="text-xs text-amber-400 truncate">{instance.notification}</p>
         </div>
       )}
       <div className="mt-auto flex items-end justify-between pt-2 border-t border-gray-800">
         <div className="text-xs text-gray-500">
           <p className="truncate">{instance.mountPath}</p>
-          <p>CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB</p>
+          {/*<p>CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB</p>*/}
         </div>
         {instance.status !== "running" ? (
           <button
@@ -137,9 +137,9 @@ function InstanceCard({ instance }: { instance: Instance }) {
         ) : (
           <Link
             to={`/instances/${instance.id}`}
-            className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-sm rounded shrink-0"
+            className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-400 text-sm rounded shrink-0"
           >
-            Terminal
+            View Terminal
           </Link>
         )}
       </div>

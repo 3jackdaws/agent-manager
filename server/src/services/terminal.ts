@@ -37,7 +37,7 @@ function stripAnsi(str: string): string {
 }
 
 async function pollStatusLine(instanceId: number, cs: ContainerStream): Promise<void> {
-  console.log("[poll] instance", instanceId, "- starting poll cycle");
+  // console.log("[poll] instance", instanceId, "- starting poll cycle");
 
   // Look up the instance's mount path
   const [inst] = await db.select().from(instances).where(eq(instances.id, instanceId));
@@ -46,7 +46,7 @@ async function pollStatusLine(instanceId: number, cs: ContainerStream): Promise<
     return;
   }
 
-  console.log("[poll] instance", instanceId, "- mount path:", inst.mountPath);
+  // console.log("[poll] instance", instanceId, "- mount path:", inst.mountPath);
 
   const statusPath = join(inst.mountPath, "status.txt");
 
@@ -297,7 +297,7 @@ export async function createTerminalSession(
       case WS_MSG.RESIZE: {
         try {
           const { cols, rows } = JSON.parse(payload.toString());
-          console.log("[terminal] resize from client:", cols, "x", rows);
+          // console.log("[terminal] resize from client:", cols, "x", rows);
           await resizeContainer(containerId, cols, rows);
         } catch {
           console.log("[terminal] invalid resize payload");

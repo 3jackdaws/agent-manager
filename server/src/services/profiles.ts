@@ -1,9 +1,9 @@
-import { readdir, readFile, writeFile, mkdir, access } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir, access, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { db } from "../db/index.js";
 import { settings } from "../db/schema.js";
 import { eq } from "drizzle-orm";
-import type { Profile } from "@claude-manager/shared";
+import type { Profile, ProfileDetail, CreateProfileRequest, UpdateProfileRequest } from "@claude-manager/shared";
 
 async function getProfilesDir(): Promise<string | null> {
   const [row] = await db
@@ -175,6 +175,134 @@ export async function createExampleProfile(): Promise<string> {
   );
 
   return dirName;
+}
+
+const ALLOWED_FILES = ["prompt.txt", "fullAutoPrompt.txt", "claude.json", "claude-auto.json"];
+
+export function validateDirName(dirName: string): void {
+  if (!dirName || dirName.includes("/") || dirName.includes("..") || dirName.includes("\\")) {
+    throw new Error("Invalid directory name");
+  }
+}
+
+export async function getProfile(dirName: string): Promise<ProfileDetail | null> {
+  validateDirName(dirName);
+  const profilesDir = await getProfilesDir();
+  if (!profilesDir) return null;
+
+  const dir = join(profilesDir, dirName);
+  const profileJsonPath = join(dir, "profile.json");
+  try {
+    const raw = await readFile(profileJsonPath, "utf-8");
+    const data = JSON.parse(raw);
+
+    const readOptional = async (fileName: string): Promise<string | null> => {
+      try {
+        return await readFile(join(dir, fileName), "utf-8");
+      } catch {
+        return null;
+      }
+    };
+
+    return {
+      dirName,
+      name: data.name ?? dirName,
+      description: data.description ?? "",
+      mounts: Array.isArray(data.mounts) ? data.mounts : [],
+      cpuLimit: data.cpuLimit,
+      memoryLimit: data.memoryLimit,
+      mountUserSkills: data.mountUserSkills ?? false,
+      hasPrompt: await fileExists(join(dir, "prompt.txt")),
+      hasFullAutoPrompt: await fileExists(join(dir, "fullAutoPrompt.txt")),
+      hasClaudeConfig: await fileExists(join(dir, "claude.json")),
+      hasClaudeAutoConfig: await fileExists(join(dir, "claude-auto.json")),
+      prompt: await readOptional("prompt.txt"),
+      fullAutoPrompt: await readOptional("fullAutoPrompt.txt"),
+      claudeConfig: await readOptional("claude.json"),
+      claudeAutoConfig: await readOptional("claude-auto.json"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createProfile(data: CreateProfileRequest): Promise<ProfileDetail> {
+  validateDirName(data.dirName);
+  const profilesDir = await getProfilesDir();
+  if (!profilesDir) throw new Error("Profiles directory is not configured");
+
+  const dir = join(profilesDir, data.dirName);
+  if (await fileExists(join(dir, "profile.json"))) {
+    throw new Error(`Profile "${data.dirName}" already exists`);
+  }
+
+  await mkdir(dir, { recursive: true });
+
+  const profileData = {
+    name: data.name,
+    description: data.description,
+    mounts: data.mounts,
+    cpuLimit: data.cpuLimit,
+    memoryLimit: data.memoryLimit,
+    mountUserSkills: data.mountUserSkills,
+  };
+
+  await writeFile(join(dir, "profile.json"), JSON.stringify(profileData, null, 2) + "\n", "utf-8");
+
+  return (await getProfile(data.dirName))!;
+}
+
+export async function updateProfile(dirName: string, data: UpdateProfileRequest): Promise<ProfileDetail> {
+  validateDirName(dirName);
+  const profilesDir = await getProfilesDir();
+  if (!profilesDir) throw new Error("Profiles directory is not configured");
+
+  const profileJsonPath = join(profilesDir, dirName, "profile.json");
+  let existing: Record<string, unknown>;
+  try {
+    existing = JSON.parse(await readFile(profileJsonPath, "utf-8"));
+  } catch {
+    throw new Error(`Profile "${dirName}" not found`);
+  }
+
+  const merged = { ...existing, ...data };
+  await writeFile(profileJsonPath, JSON.stringify(merged, null, 2) + "\n", "utf-8");
+
+  return (await getProfile(dirName))!;
+}
+
+export async function deleteProfile(dirName: string): Promise<void> {
+  validateDirName(dirName);
+  const profilesDir = await getProfilesDir();
+  if (!profilesDir) throw new Error("Profiles directory is not configured");
+
+  const dir = join(profilesDir, dirName);
+  if (!(await fileExists(join(dir, "profile.json")))) {
+    throw new Error(`Profile "${dirName}" not found`);
+  }
+
+  await rm(dir, { recursive: true, force: true });
+}
+
+export async function updateProfileFile(dirName: string, fileName: string, content: string | null): Promise<void> {
+  validateDirName(dirName);
+  if (!ALLOWED_FILES.includes(fileName)) {
+    throw new Error(`File "${fileName}" is not allowed`);
+  }
+
+  const profilesDir = await getProfilesDir();
+  if (!profilesDir) throw new Error("Profiles directory is not configured");
+
+  const filePath = join(profilesDir, dirName, fileName);
+  if (content === null || content === "") {
+    try {
+      await unlink(filePath);
+    } catch {
+      // file didn't exist, that's fine
+    }
+  } else {
+    await writeFile(filePath, content, "utf-8");
+  }
 }
 
 export async function getProfileMountUserSkills(dirName: string): Promise<boolean> {

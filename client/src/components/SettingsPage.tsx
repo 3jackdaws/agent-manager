@@ -24,15 +24,29 @@ export default function SettingsPage() {
   const [exampleStatus, setExampleStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [exampleError, setExampleError] = useState("");
 
+  const [ollamaHost, setOllamaHost] = useState("");
+  const [ollamaHostDirty, setOllamaHostDirty] = useState(false);
+
   useEffect(() => {
     if (globalSettings?.profilesDir !== undefined && !profilesDirDirty) {
       setProfilesDir(globalSettings.profilesDir);
     }
   }, [globalSettings?.profilesDir, profilesDirDirty]);
 
+  useEffect(() => {
+    if (globalSettings?.ollamaHost !== undefined && !ollamaHostDirty) {
+      setOllamaHost(globalSettings.ollamaHost);
+    }
+  }, [globalSettings?.ollamaHost, ollamaHostDirty]);
+
   const handleSaveProfilesDir = async () => {
     await updateSettingsMut.mutateAsync({ profilesDir });
     setProfilesDirDirty(false);
+  };
+
+  const handleSaveOllamaHost = async () => {
+    await updateSettingsMut.mutateAsync({ ollamaHost });
+    setOllamaHostDirty(false);
   };
 
   const handleCreateExample = async () => {
@@ -101,6 +115,33 @@ export default function SettingsPage() {
             )}
           </div>
         )}
+      </div>
+
+      {/* Ollama Host */}
+      <div className="mb-8 p-4 border border-gray-800 rounded-lg bg-gray-900">
+        <h2 className="text-sm font-medium text-gray-300 mb-2">Ollama Host</h2>
+        <p className="text-xs text-gray-500 mb-3">
+          The host address for the Ollama server. Passed as OLLAMA_HOST to ollama containers.
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={ollamaHost}
+            onChange={(e) => {
+              setOllamaHost(e.target.value);
+              setOllamaHostDirty(true);
+            }}
+            className="flex-1 px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white text-sm"
+            placeholder="http://host.docker.internal:11434"
+          />
+          <button
+            onClick={handleSaveOllamaHost}
+            disabled={!ollamaHostDirty || updateSettingsMut.isPending}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded disabled:opacity-50"
+          >
+            {updateSettingsMut.isPending ? "Saving..." : "Save"}
+          </button>
+        </div>
       </div>
 
       <h2 className="text-xl font-bold mb-4">API Keys</h2>

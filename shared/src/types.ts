@@ -76,8 +76,35 @@ export interface Profile {
   hasClaudeAutoConfig: boolean;
 }
 
+export interface ProfileDetail extends Profile {
+  prompt: string | null;
+  fullAutoPrompt: string | null;
+  claudeConfig: string | null;
+  claudeAutoConfig: string | null;
+}
+
+export interface CreateProfileRequest {
+  dirName: string;
+  name: string;
+  description: string;
+  mounts: string[];
+  cpuLimit?: number;
+  memoryLimit?: number;
+  mountUserSkills: boolean;
+}
+
+export interface UpdateProfileRequest {
+  name?: string;
+  description?: string;
+  mounts?: string[];
+  cpuLimit?: number;
+  memoryLimit?: number;
+  mountUserSkills?: boolean;
+}
+
 export interface Settings {
   profilesDir: string;
+  ollamaHost: string;
 }
 
 // WebSocket binary protocol message types

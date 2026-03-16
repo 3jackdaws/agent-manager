@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import Dockerode from "dockerode";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
-import { instances, apiKeys } from "../db/schema.js";
+import { instances, apiKeys, settings } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 import { decrypt } from "./crypto.js";
 import {
@@ -43,10 +43,18 @@ function getDockerImage(mode: ContainerMode): string {
   return config.dockerImage;
 }
 
-function getEnvVars(mode: ContainerMode, anthropicKey: string): string[] {
+async function getOllamaHost(): Promise<string> {
+  const [row] = await db.select().from(settings).where(eq(settings.key, "ollamaHost"));
+  return row?.value || "";
+}
+
+function getEnvVars(mode: ContainerMode, anthropicKey: string, ollamaHost?: string): string[] {
   const envs: string[] = [`CONTAINER_MODE=${mode}`];
   if (mode === "claude" && anthropicKey) {
     envs.push(`ANTHROPIC_API_KEY=${anthropicKey}`);
+  }
+  if (mode === "ollama" && ollamaHost) {
+    envs.push(`OLLAMA_HOST=${ollamaHost}`);
   }
   return envs;
 }
@@ -176,7 +184,7 @@ export async function createContainer(instanceId: number): Promise<string> {
     Tty: true,
     OpenStdin: true,
     Cmd: cmd,
-    Env: getEnvVars(effectiveMode, anthropicKey),
+    Env: getEnvVars(effectiveMode, anthropicKey, effectiveMode === "ollama" ? await getOllamaHost() : undefined),
     HostConfig: {
       Binds: binds,
       NanoCpus: instance.cpuLimit * 1e9,
@@ -324,7 +332,7 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
       Tty: true,
       OpenStdin: true,
       Cmd: cmd,
-      Env: [`CONTAINER_MODE=ollama`],
+      Env: getEnvVars("ollama", "", await getOllamaHost()),
       HostConfig: {
         Binds: binds,
         NanoCpus: instance.cpuLimit * 1e9,
