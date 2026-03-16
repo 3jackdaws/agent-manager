@@ -1,7 +1,7 @@
 import type { WebSocket } from "ws";
 import { WS_MSG } from "@claude-manager/shared";
 import { execFile } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { attachContainer, resizeContainer } from "./docker.js";
 import { db } from "../db/index.js";
@@ -20,6 +20,7 @@ interface ContainerStream {
   ollamaModel: string;
   lastActivityAt: number;
   statusLine: string | null;
+  notification: string | null;
   statusTimer: NodeJS.Timeout | null;
 }
 
@@ -36,36 +37,55 @@ function stripAnsi(str: string): string {
 }
 
 async function pollStatusLine(instanceId: number, cs: ContainerStream): Promise<void> {
-  // Skip if idle for too long
-  if (Date.now() - cs.lastActivityAt > STATUS_IDLE_THRESHOLD_MS) return;
+  console.log("[poll] instance", instanceId, "- starting poll cycle");
 
   // Look up the instance's mount path
   const [inst] = await db.select().from(instances).where(eq(instances.id, instanceId));
-  if (!inst) return;
+  if (!inst) {
+    console.log("[poll] instance", instanceId, "- not found in DB, skipping");
+    return;
+  }
+
+  console.log("[poll] instance", instanceId, "- mount path:", inst.mountPath);
 
   const statusPath = join(inst.mountPath, "status.txt");
 
   // Create the file if it doesn't exist
   if (!existsSync(statusPath)) {
+    console.log("[poll] instance", instanceId, "- status.txt does not exist, creating");
     try {
       writeFileSync(statusPath, "", "utf-8");
     } catch (err) {
-      console.log("[terminal] failed to create status.txt for instance", instanceId, ":", err);
+      console.log("[poll] instance", instanceId, "- failed to create status.txt:", err);
       return;
     }
   }
 
   try {
     const text = readFileSync(statusPath, "utf-8").trim();
-    if (text.length === 0) return;
-
-    console.log(text);
-    if (text.length > 0 && text.length < 200) {
+    if (text.length === 0) {
+    } else if (text.length < 200) {
       cs.statusLine = text;
-      console.log("[terminal] status poll for instance", instanceId, ":", text);
+    } else {
+      console.log("[poll] instance", instanceId, "- status.txt too long, ignored (", text.length, "chars)");
     }
   } catch (err) {
-    console.log("[terminal] status poll failed for instance", instanceId, ":", err);
+    console.log("[poll] instance", instanceId, "- failed to read status.txt:", err);
+  }
+
+  // Poll .notification.txt
+  const notifPath = join(inst.mountPath, ".notification.txt");
+  try {
+    if (existsSync(notifPath)) {
+      const notif = readFileSync(notifPath, "utf-8").trim();
+      if (notif.length > 0 && notif.length < 200) {
+        cs.notification = notif;
+        console.log("[poll] instance", instanceId, "- notification:", notif);
+      }
+      unlinkSync(notifPath);
+    }
+  } catch (err) {
+    console.log("[poll] instance", instanceId, "- failed to read .notification.txt:", err);
   }
 }
 
@@ -79,7 +99,7 @@ function appendScrollback(cs: ContainerStream, data: Buffer) {
   while (cs.scrollbackSize > MAX_SCROLLBACK_BYTES && cs.scrollback.length > 1) {
     const removed = cs.scrollback.shift()!;
     cs.scrollbackSize -= removed.length;
-    console.log("[terminal] scrollback trimmed, removed", removed.length, "bytes, total:", cs.scrollbackSize);
+    // console.log("[terminal] scrollback trimmed, removed", removed.length, "bytes, total:", cs.scrollbackSize);
   }
 }
 
@@ -118,6 +138,7 @@ async function getOrCreateStream(
       ollamaModel,
       lastActivityAt: Date.now(),
       statusLine: null,
+      notification: null,
       statusTimer: null,
     };
 
@@ -188,6 +209,19 @@ export function getLastActivityAt(instanceId: number): number | null {
 export function getStatusLine(instanceId: number): string | null {
   const cs = containerStreams.get(instanceId);
   return cs ? cs.statusLine : null;
+}
+
+export function getNotification(instanceId: number): string | null {
+  const cs = containerStreams.get(instanceId);
+  return cs ? cs.notification : null;
+}
+
+export function clearNotification(instanceId: number): void {
+  const cs = containerStreams.get(instanceId);
+  if (cs) {
+    cs.notification = null;
+    console.log("[terminal] cleared notification for instance", instanceId);
+  }
 }
 
 export function clearContainerStream(instanceId: number): void {

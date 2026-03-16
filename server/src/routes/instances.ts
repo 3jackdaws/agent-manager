@@ -10,18 +10,18 @@ import {
   transitionToFullAuto,
   transitionToNormal,
 } from "../services/docker.js";
-import { clearContainerStream, getLastActivityAt, getStatusLine } from "../services/terminal.js";
+import { clearContainerStream, getLastActivityAt, getStatusLine, getNotification, clearNotification } from "../services/terminal.js";
 import { config } from "../config.js";
 
 const router = Router();
 
 router.get("/", async (_req, res) => {
   const all = await db.select().from(instances);
-  res.json(all.map((inst) => ({ ...inst, lastActivityAt: getLastActivityAt(inst.id), statusLine: getStatusLine(inst.id) })));
+  res.json(all.map((inst) => ({ ...inst, lastActivityAt: getLastActivityAt(inst.id), statusLine: getStatusLine(inst.id), notification: getNotification(inst.id) })));
 });
 
 router.post("/", async (req, res) => {
-  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId, templateId, containerMode, ollamaModel } = req.body;
+  const { name, mountPath, cpuLimit, memoryLimit, initialPrompt, apiKeyId, profileName, containerMode, ollamaModel } = req.body;
   if (!name || !mountPath) {
     res.status(400).json({ error: "name and mountPath are required" });
     return;
@@ -36,7 +36,7 @@ router.post("/", async (req, res) => {
       memoryLimit: memoryLimit ?? config.defaultMemoryLimit,
       initialPrompt: initialPrompt ?? "",
       apiKeyId: apiKeyId ?? null,
-      templateId: templateId ?? null,
+      profileName: profileName ?? null,
       containerMode: containerMode ?? "default",
       ollamaModel: ollamaModel ?? "",
     })
@@ -54,7 +54,7 @@ router.get("/:id", async (req, res) => {
     res.status(404).json({ error: "Instance not found" });
     return;
   }
-  res.json({ ...instance, lastActivityAt: getLastActivityAt(instance.id), statusLine: getStatusLine(instance.id) });
+  res.json({ ...instance, lastActivityAt: getLastActivityAt(instance.id), statusLine: getStatusLine(instance.id), notification: getNotification(instance.id) });
 });
 
 router.patch("/:id", async (req, res) => {
@@ -155,6 +155,13 @@ router.post("/:id/normal", async (req, res) => {
     console.error(`[normal] Instance ${id} transition failed:`, message);
     res.status(500).json({ error: message });
   }
+});
+
+router.post("/:id/dismiss-notification", (req, res) => {
+  const id = parseInt(req.params.id);
+  console.log("[instances] dismiss-notification for instance", id);
+  clearNotification(id);
+  res.status(204).end();
 });
 
 export default router;

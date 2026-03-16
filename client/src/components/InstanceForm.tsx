@@ -2,13 +2,16 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCreateInstance } from "../hooks/useInstances.ts";
 import { useApiKeys } from "../hooks/useSettings.ts";
-import type { ContainerMode } from "@claude-manager/shared";
+import { useProfiles } from "../hooks/useProfiles.ts";
+import type { ContainerMode, Profile } from "@claude-manager/shared";
 
 export default function InstanceForm() {
   const navigate = useNavigate();
   const createMut = useCreateInstance();
   const { data: apiKeys } = useApiKeys();
+  const { data: profiles } = useProfiles();
 
+  const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
   const [name, setName] = useState("");
   const [mountPath, setMountPath] = useState("");
   const [cpuLimit, setCpuLimit] = useState(2);
@@ -17,6 +20,20 @@ export default function InstanceForm() {
   const [apiKeyId, setApiKeyId] = useState<number | undefined>(undefined);
   const [containerMode, setContainerMode] = useState<ContainerMode>("default");
   const [ollamaModel, setOllamaModel] = useState("");
+
+  const handleProfileChange = (dirName: string) => {
+    if (!dirName) {
+      setSelectedProfile(null);
+      return;
+    }
+    const profile = profiles?.find((p) => p.dirName === dirName) ?? null;
+    setSelectedProfile(profile);
+    if (profile) {
+      if (profile.mounts[0]) setMountPath(profile.mounts[0]);
+      if (profile.cpuLimit) setCpuLimit(profile.cpuLimit);
+      if (profile.memoryLimit) setMemoryLimit(profile.memoryLimit);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,6 +44,7 @@ export default function InstanceForm() {
       memoryLimit,
       initialPrompt: initialPrompt || undefined,
       apiKeyId,
+      profileName: selectedProfile?.dirName,
       containerMode,
       ollamaModel: containerMode === "ollama" ? ollamaModel : undefined,
     });
@@ -37,6 +55,24 @@ export default function InstanceForm() {
     <div className="max-w-xl mx-auto px-4 py-6">
       <h1 className="text-2xl font-bold mb-6">Create Instance</h1>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {profiles && profiles.length > 0 && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm text-gray-300">Profile</span>
+            <select
+              value={selectedProfile?.dirName ?? ""}
+              onChange={(e) => handleProfileChange(e.target.value)}
+              className="px-3 py-2 bg-gray-800 border border-gray-700 rounded text-white"
+            >
+              <option value="">None</option>
+              {profiles.map((p) => (
+                <option key={p.dirName} value={p.dirName}>
+                  {p.name}{p.description ? ` — ${p.description}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         <label className="flex flex-col gap-1">
           <span className="text-sm text-gray-300">Name</span>
           <input
@@ -88,6 +124,11 @@ export default function InstanceForm() {
 
         <label className="flex flex-col gap-1">
           <span className="text-sm text-gray-300">Initial Prompt</span>
+          {selectedProfile?.hasPrompt && (
+            <span className="text-xs text-gray-500">
+              Leave blank to use profile prompt, or enter text to override
+            </span>
+          )}
           <textarea
             value={initialPrompt}
             onChange={(e) => setInitialPrompt(e.target.value)}

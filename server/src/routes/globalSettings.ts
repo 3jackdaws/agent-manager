@@ -4,7 +4,7 @@ import { settings } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 import type { Settings } from "@claude-manager/shared";
 
-const SETTINGS_KEYS: (keyof Settings)[] = ["defaultPrompt", "fullAutoPrompt", "claudeConfigJson"];
+const SETTINGS_KEYS: (keyof Settings)[] = ["profilesDir"];
 
 const router = Router();
 

@@ -4,8 +4,7 @@ import type {
   UpdateInstanceRequest,
   ApiKey,
   CreateApiKeyRequest,
-  Template,
-  CreateTemplateRequest,
+  Profile,
   Settings,
 } from "@claude-manager/shared";
 
@@ -41,6 +40,8 @@ export const fullAutoInstance = (id: number) =>
   request<Instance>(`/instances/${id}/full-auto`, { method: "POST" });
 export const normalModeInstance = (id: number) =>
   request<Instance>(`/instances/${id}/normal`, { method: "POST" });
+export const dismissNotification = (id: number) =>
+  request<void>(`/instances/${id}/dismiss-notification`, { method: "POST" });
 
 // API Keys
 export const fetchApiKeys = () => request<ApiKey[]>("/keys");
@@ -49,12 +50,10 @@ export const createApiKey = (data: CreateApiKeyRequest) =>
 export const deleteApiKey = (id: number) =>
   request<void>(`/keys/${id}`, { method: "DELETE" });
 
-// Templates
-export const fetchTemplates = () => request<Template[]>("/templates");
-export const createTemplate = (data: CreateTemplateRequest) =>
-  request<Template>("/templates", { method: "POST", body: JSON.stringify(data) });
-export const deleteTemplate = (id: number) =>
-  request<void>(`/templates/${id}`, { method: "DELETE" });
+// Profiles
+export const fetchProfiles = () => request<Profile[]>("/profiles");
+export const createExampleProfile = () =>
+  request<{ dirName: string }>("/profiles/example", { method: "POST" });
 
 // Global Settings
 export const fetchSettings = () => request<Settings>("/settings");

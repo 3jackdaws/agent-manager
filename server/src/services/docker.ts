@@ -1,11 +1,19 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import Dockerode from "dockerode";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
-import { instances, apiKeys, settings } from "../db/schema.js";
+import { instances, apiKeys } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 import { decrypt } from "./crypto.js";
+import {
+  getProfilePrompt,
+  getProfileFullAutoPrompt,
+  getProfileClaudeConfig,
+  getProfileClaudeAutoConfig,
+  getProfileMountUserSkills,
+} from "./profiles.js";
 import type { InstanceStatus } from "@claude-manager/shared";
 
 type ContainerMode = "claude" | "ollama";
@@ -52,19 +60,57 @@ function writeClaudeSettings(mountPath: string): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "settings.json"),
-    JSON.stringify({ skipDangerousModePermissionPrompt: true }, null, 2) + "\n",
+    JSON.stringify(
+      {
+        skipDangerousModePermissionPrompt: true,
+        hooks: {
+          TaskCompleted: [
+            {
+              hooks: [
+                {
+                  type: "command",
+                  command: "/usr/local/bin/update-status.sh",
+                },
+              ],
+            },
+          ],
+          Notification: [
+            {
+              matcher: "permission_prompt",
+              hooks: [
+                {
+                  type: "command",
+                  command: "/usr/local/bin/notify.sh",
+                },
+              ],
+            },
+            {
+              matcher: "idle_prompt",
+              hooks: [
+                {
+                  type: "command",
+                  command: "/usr/local/bin/notify.sh",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      null,
+      2,
+    ) + "\n",
     "utf-8",
   );
 }
 
-async function copyClaudeConfig(mountPath: string): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(settings)
-    .where(eq(settings.key, "claudeConfigJson"));
-  if (row?.value) {
+async function copyClaudeConfig(mountPath: string, profileName: string | null, useAutoConfig: boolean): Promise<void> {
+  if (!profileName) return;
+  const configContent = useAutoConfig
+    ? await getProfileClaudeAutoConfig(profileName)
+    : await getProfileClaudeConfig(profileName);
+  if (configContent) {
     const dest = join(mountPath, ".claude.json");
-    writeFileSync(dest, row.value, "utf-8");
+    writeFileSync(dest, configContent, "utf-8");
   }
 }
 
@@ -78,7 +124,7 @@ export async function createContainer(instanceId: number): Promise<string> {
 
   validateMountPath(instance.mountPath);
   writeClaudeSettings(instance.mountPath);
-  await copyClaudeConfig(instance.mountPath);
+  await copyClaudeConfig(instance.mountPath, instance.profileName, false);
 
   const effectiveMode = getContainerMode(instance.containerMode);
 
@@ -94,27 +140,34 @@ export async function createContainer(instanceId: number): Promise<string> {
     }
   }
 
-  // Resolve prompt: per-instance overrides global default
+  // Resolve prompt: per-instance overrides profile prompt
   let prompt = instance.initialPrompt;
-  if (!prompt) {
-    const [row] = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, "defaultPrompt"));
-    prompt = row?.value ?? "";
+  if (!prompt && instance.profileName) {
+    prompt = (await getProfilePrompt(instance.profileName)) ?? "";
   }
 
   // Build command based on container mode
   const mountPath = getMountPath(effectiveMode);
+  const sysPromptFlag = " --append-system-prompt-file /usr/local/share/sys-prompt.txt";
   let cmd: string[];
   if (effectiveMode === "ollama") {
     const modelArg = instance.ollamaModel ? ` --model "${instance.ollamaModel.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
     const promptArg = prompt ? ` "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
-    cmd = ["/bin/bash", "-c", `ollama launch claude${modelArg} -- ${promptArg}`];
+    cmd = ["/bin/bash", "-c", `ollama launch claude${modelArg} --${sysPromptFlag} ${promptArg}`];
   } else {
     cmd = prompt
-      ? ["/bin/bash", "-c", `claude "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`]
-      : ["/bin/bash", "-c", "claude"];
+      ? ["/bin/bash", "-c", `claude${sysPromptFlag} "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`]
+      : ["/bin/bash", "-c", `claude${sysPromptFlag}`];
+  }
+
+  // Build bind mounts
+  const binds = [`${instance.mountPath}:${mountPath}`];
+  if (instance.profileName) {
+    const shouldMountSkills = await getProfileMountUserSkills(instance.profileName);
+    if (shouldMountSkills) {
+      const hostSkillsDir = join(homedir(), ".claude", "skills");
+      binds.push(`${hostSkillsDir}:/home/claude/.claude/skills:ro`);
+    }
   }
 
   const container = await docker.createContainer({
@@ -125,7 +178,7 @@ export async function createContainer(instanceId: number): Promise<string> {
     Cmd: cmd,
     Env: getEnvVars(effectiveMode, anthropicKey),
     HostConfig: {
-      Binds: [`${instance.mountPath}:${mountPath}`],
+      Binds: binds,
       NanoCpus: instance.cpuLimit * 1e9,
       Memory: instance.memoryLimit * 1024 * 1024,
       CapDrop: ["ALL"],
@@ -225,7 +278,7 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
 
   validateMountPath(instance.mountPath);
   writeClaudeSettings(instance.mountPath);
-  await copyClaudeConfig(instance.mountPath);
+  await copyClaudeConfig(instance.mountPath, instance.profileName, true);
 
   const effectiveMode = getContainerMode(instance.containerMode);
 
@@ -241,19 +294,28 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
     }
   }
 
-  // Resolve full-auto prompt from settings
-  const [row] = await db
-    .select()
-    .from(settings)
-    .where(eq(settings.key, "fullAutoPrompt"));
-  const prompt = row?.value ?? "";
+  // Resolve full-auto prompt from profile
+  let prompt = "";
+  if (instance.profileName) {
+    prompt = (await getProfileFullAutoPrompt(instance.profileName)) ?? "";
+  }
 
-  // Build command based on container mode
+  // Build bind mounts
   const mountPath = getMountPath(effectiveMode);
+  const binds = [`${instance.mountPath}:${mountPath}`];
+  if (instance.profileName) {
+    const shouldMountSkills = await getProfileMountUserSkills(instance.profileName);
+    if (shouldMountSkills) {
+      const hostSkillsDir = join(homedir(), ".claude", "skills");
+      binds.push(`${hostSkillsDir}:/home/claude/.claude/skills:ro`);
+    }
+  }
+
+  const sysPromptFlag = " --append-system-prompt-file /usr/local/share/sys-prompt.txt";
   if (effectiveMode === "ollama") {
     const modelArg = instance.ollamaModel ? ` --model "${instance.ollamaModel.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
     const promptArg = prompt ? ` "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
-    const ollamaCmd = `ollama launch claude ${modelArg} -- --dangerously-skip-permissions ${promptArg}`;
+    const ollamaCmd = `ollama launch claude ${modelArg} -- --dangerously-skip-permissions${sysPromptFlag} ${promptArg}`;
     const cmd = ["/bin/bash", "-c", ollamaCmd];
 
     const container = await docker.createContainer({
@@ -264,7 +326,7 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
       Cmd: cmd,
       Env: [`CONTAINER_MODE=ollama`],
       HostConfig: {
-        Binds: [`${instance.mountPath}:${mountPath}`],
+        Binds: binds,
         NanoCpus: instance.cpuLimit * 1e9,
         Memory: instance.memoryLimit * 1024 * 1024,
         CapDrop: ["ALL"],
@@ -289,8 +351,8 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
   } else {
     // Claude mode - original behavior
     const claudeCmd = prompt
-      ? `claude --dangerously-skip-permissions "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-      : `claude --dangerously-skip-permissions`;
+      ? `claude --dangerously-skip-permissions${sysPromptFlag} "${prompt.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+      : `claude --dangerously-skip-permissions${sysPromptFlag}`;
     const cmd = ["/bin/bash", "-c", claudeCmd];
 
     const container = await docker.createContainer({
@@ -301,7 +363,7 @@ export async function transitionToFullAuto(instanceId: number): Promise<void> {
       Cmd: cmd,
       Env: anthropicKey ? [`ANTHROPIC_API_KEY=${anthropicKey}`] : [],
       HostConfig: {
-        Binds: [`${instance.mountPath}:/home/claude`],
+        Binds: binds,
         NanoCpus: instance.cpuLimit * 1e9,
         Memory: instance.memoryLimit * 1024 * 1024,
         CapDrop: ["ALL"],

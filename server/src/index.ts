@@ -9,7 +9,7 @@ import { initDb } from "./db/index.js";
 import { syncContainerStatuses } from "./services/docker.js";
 import { setupWebSocket } from "./ws/handler.js";
 import instanceRoutes from "./routes/instances.js";
-import templateRoutes from "./routes/templates.js";
+import profileRoutes from "./routes/profiles.js";
 import settingsRoutes from "./routes/settings.js";
 import globalSettingsRoutes from "./routes/globalSettings.js";
 
@@ -25,7 +25,7 @@ app.use(express.json());
 
 // API routes
 app.use("/api/instances", instanceRoutes);
-app.use("/api/templates", templateRoutes);
+app.use("/api/profiles", profileRoutes);
 app.use("/api/keys", settingsRoutes);
 app.use("/api/settings", globalSettingsRoutes);
 

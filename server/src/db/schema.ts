@@ -15,7 +15,7 @@ export const instances = sqliteTable("instances", {
   memoryLimit: integer("memory_limit").notNull().default(4096),
   initialPrompt: text("initial_prompt").notNull().default(""),
   apiKeyId: integer("api_key_id").references(() => apiKeys.id),
-  templateId: integer("template_id").references(() => templates.id),
+  profileName: text("profile_name"),
   containerMode: text("container_mode", {
     enum: ["claude", "ollama", "default"],
   })
@@ -38,18 +38,6 @@ export const apiKeys = sqliteTable("api_keys", {
   iv: text("iv").notNull(),
   authTag: text("auth_tag").notNull(),
   isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
-  createdAt: text("created_at")
-    .notNull()
-    .default(sql`(datetime('now'))`),
-});
-
-export const templates = sqliteTable("templates", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  name: text("name").notNull(),
-  description: text("description").notNull().default(""),
-  mountPath: text("mount_path").notNull(),
-  cpuLimit: integer("cpu_limit").notNull().default(2),
-  memoryLimit: integer("memory_limit").notNull().default(4096),
   createdAt: text("created_at")
     .notNull()
     .default(sql`(datetime('now'))`),

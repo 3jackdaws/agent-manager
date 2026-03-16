@@ -15,12 +15,13 @@ export interface Instance {
   memoryLimit: number;
   initialPrompt: string;
   apiKeyId: number | null;
-  templateId: number | null;
+  profileName: string | null;
   containerMode: ContainerMode;
   ollamaModel: string;
   isFullAuto: boolean;
   lastActivityAt: number | null;
   statusLine: string | null;
+  notification: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,7 +33,7 @@ export interface CreateInstanceRequest {
   memoryLimit?: number;
   initialPrompt?: string;
   apiKeyId?: number;
-  templateId?: number;
+  profileName?: string;
   containerMode?: ContainerMode;
   ollamaModel?: string;
 }
@@ -61,29 +62,22 @@ export interface CreateApiKeyRequest {
   isDefault?: boolean;
 }
 
-export interface Template {
-  id: number;
+export interface Profile {
+  dirName: string;
   name: string;
   description: string;
-  mountPath: string;
-  cpuLimit: number;
-  memoryLimit: number;
-  createdAt: string;
-}
-
-export interface CreateTemplateRequest {
-  name: string;
-  description?: string;
-  mountPath: string;
+  mounts: string[];
   cpuLimit?: number;
   memoryLimit?: number;
+  mountUserSkills: boolean;
+  hasPrompt: boolean;
+  hasFullAutoPrompt: boolean;
+  hasClaudeConfig: boolean;
+  hasClaudeAutoConfig: boolean;
 }
 
 export interface Settings {
-  defaultPrompt: string;
-  fullAutoPrompt: string;
-  containerMode: ContainerMode;
-  claudeConfigJson: string;
+  profilesDir: string;
 }
 
 // WebSocket binary protocol message types

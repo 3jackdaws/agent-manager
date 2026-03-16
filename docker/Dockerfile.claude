@@ -1,6 +1,6 @@
 FROM node:20-slim
 
-RUN apt-get update && apt-get install -y git curl gosu && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y git curl gosu jq && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g @anthropic-ai/claude-code
 
@@ -9,6 +9,10 @@ RUN groupadd -g 1001 claude && \
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY docker/sys-prompt.txt /usr/local/share/sys-prompt.txt
+COPY docker/update-status.sh /usr/local/bin/update-status.sh
+COPY docker/notify.sh /usr/local/bin/notify.sh
+RUN chmod +x /usr/local/bin/update-status.sh /usr/local/bin/notify.sh
 
 WORKDIR /home/claude
 

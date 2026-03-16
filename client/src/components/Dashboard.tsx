@@ -109,28 +109,35 @@ function InstanceCard({ instance }: { instance: Instance }) {
         </Link>
         <StatusDropdown instance={instance} idle={idle} />
       </div>
-      <p className="text-sm text-gray-400 truncate">{instance.mountPath}</p>
-      {instance.status === "running" && instance.statusLine && (
-        <p className="text-xs text-emerald-400 truncate" title={instance.statusLine}>
-          {instance.statusLine}
-        </p>
+      {instance.notification && (
+        <p className="text-xs text-amber-400 truncate">{instance.notification}</p>
       )}
-      <div className="text-xs text-gray-500">
-        CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB
-      </div>
-      <div className="flex justify-end gap-2 mt-auto">
+      {instance.status === "running" && instance.statusLine && (
+        <div className="flex flex-col gap-0.5">
+          {instance.statusLine.split("\n").map((line, i) => (
+            <p key={i} className="text-xs text-emerald-400 truncate" title={line}>
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="mt-auto flex items-end justify-between pt-2 border-t border-gray-800">
+        <div className="text-xs text-gray-500">
+          <p className="truncate">{instance.mountPath}</p>
+          <p>CPU: {instance.cpuLimit} cores | RAM: {instance.memoryLimit} MB</p>
+        </div>
         {instance.status !== "running" ? (
           <button
             onClick={() => startMut.mutate(instance.id)}
             disabled={startMut.isPending}
-            className="px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-sm rounded disabled:opacity-50"
+            className="px-3 py-1.5 bg-green-700 hover:bg-green-600 text-white text-sm rounded disabled:opacity-50 shrink-0"
           >
             Start
           </button>
         ) : (
           <Link
             to={`/instances/${instance.id}`}
-            className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-sm rounded"
+            className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white text-sm rounded shrink-0"
           >
             Terminal
           </Link>

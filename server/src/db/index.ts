@@ -31,16 +31,6 @@ export function initDb() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
-    CREATE TABLE IF NOT EXISTS templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      mount_path TEXT NOT NULL,
-      cpu_limit INTEGER NOT NULL DEFAULT 2,
-      memory_limit INTEGER NOT NULL DEFAULT 4096,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
     CREATE TABLE IF NOT EXISTS instances (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -51,7 +41,6 @@ export function initDb() {
       memory_limit INTEGER NOT NULL DEFAULT 4096,
       initial_prompt TEXT NOT NULL DEFAULT '',
       api_key_id INTEGER REFERENCES api_keys(id),
-      template_id INTEGER REFERENCES templates(id),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -75,6 +64,44 @@ export function initDb() {
   migrate("ALTER TABLE instances ADD COLUMN container_mode TEXT NOT NULL DEFAULT 'default'");
   migrate("ALTER TABLE instances ADD COLUMN ollama_model TEXT NOT NULL DEFAULT ''");
   migrate("ALTER TABLE instances ADD COLUMN is_full_auto INTEGER NOT NULL DEFAULT 0");
+  migrate("ALTER TABLE instances ADD COLUMN profile_name TEXT");
+
+  // Remove template_id FK and drop legacy templates table.
+  // SQLite doesn't support DROP COLUMN, so recreate the table if template_id exists.
+  const hasTemplateId = sqlite
+    .prepare("SELECT COUNT(*) as cnt FROM pragma_table_info('instances') WHERE name = 'template_id'")
+    .get() as { cnt: number };
+  if (hasTemplateId.cnt > 0) {
+    sqlite.exec("PRAGMA foreign_keys = OFF");
+    sqlite.exec(`
+      CREATE TABLE instances_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'created',
+        container_id TEXT,
+        mount_path TEXT NOT NULL,
+        cpu_limit INTEGER NOT NULL DEFAULT 2,
+        memory_limit INTEGER NOT NULL DEFAULT 4096,
+        initial_prompt TEXT NOT NULL DEFAULT '',
+        api_key_id INTEGER REFERENCES api_keys(id),
+        profile_name TEXT,
+        container_mode TEXT NOT NULL DEFAULT 'default',
+        ollama_model TEXT NOT NULL DEFAULT '',
+        is_full_auto INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO instances_new (id, name, status, container_id, mount_path, cpu_limit, memory_limit,
+        initial_prompt, api_key_id, container_mode, ollama_model, is_full_auto, created_at, updated_at)
+        SELECT id, name, status, container_id, mount_path, cpu_limit, memory_limit,
+          initial_prompt, api_key_id, container_mode, ollama_model, is_full_auto, created_at, updated_at
+        FROM instances;
+      DROP TABLE instances;
+      ALTER TABLE instances_new RENAME TO instances;
+      DROP TABLE IF EXISTS templates;
+    `);
+    sqlite.exec("PRAGMA foreign_keys = ON");
+  }
 
   // Initialize global container mode setting if not exists
   sqlite.exec(`

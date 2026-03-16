@@ -1,6 +1,7 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useInstance, useStartInstance, useStopInstance, useFullAutoInstance, useNormalModeInstance } from "../hooks/useInstances.ts";
+import { dismissNotification } from "../api/client.ts";
 import TerminalView from "./Terminal.tsx";
 import type { TerminalHandle } from "./Terminal.tsx";
 
@@ -15,6 +16,10 @@ export default function InstancePage() {
 
   const [transitioning, setTransitioning] = useState(false);
   const terminalRef = useRef<TerminalHandle>(null);
+
+  useEffect(() => {
+    dismissNotification(instanceId).catch(() => {});
+  }, [instanceId]);
 
   const handleFullAuto = () => {
     if (!confirm("This will restart the container in full-auto mode with no permission checks. Continue?")) return;
